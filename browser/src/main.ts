@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { parseArgs } from 'node:util';
 
+import { BrowserBash } from './bash';
 import { serveBrowserSandbox } from './client';
 
 const USAGE = `usage: bun run src/main.ts --sandbox-id ID --channel-url URL[,URL...] --access-token TOKEN [--reconnect-ms MS] [--verbose]
@@ -67,6 +68,7 @@ async function main(): Promise<void> {
       if (channelURL === undefined) break;
       try {
         await serveBrowserSandbox(sandboxID, channelURL, accessToken, {
+          bash: new BrowserBash(),
           ...(log === undefined ? {} : { log }),
           signal: stop.signal,
           onOpen: () => process.stdout.write('{"status":"connected"}\n'),

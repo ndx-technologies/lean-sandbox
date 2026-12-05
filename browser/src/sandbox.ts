@@ -1,4 +1,3 @@
-import { BrowserBash } from './bash';
 import type { Runner } from './bash';
 import type { BrowserSandboxID } from './protocol';
 
@@ -31,13 +30,13 @@ export type Sandbox = {
 
 const sandboxes = new Map<BrowserSandboxID, Sandbox>();
 
-export function sandbox(id: BrowserSandboxID, bash?: Runner): Sandbox {
+export function sandbox(id: BrowserSandboxID, bash: Runner): Sandbox {
   const known = sandboxes.get(id);
   if (known !== undefined) return known;
 
   const created: Sandbox = {
     id,
-    bash: bash ?? new BrowserBash(),
+    bash,
     seen: new RunIDs(),
     controllers: new Map(),
     chain: Promise.resolve(),

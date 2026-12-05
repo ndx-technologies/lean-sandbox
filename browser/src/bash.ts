@@ -1,4 +1,4 @@
-import { Bash } from 'just-bash';
+import { Bash, type CustomCommand } from 'just-bash';
 
 export const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 
@@ -11,6 +11,8 @@ const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export type BrowserBashOptions = {
   env?: Record<string, string>;
   cwd?: string;
+  // Commands the host registers beside the shell's own: what a sandbox offers beyond a plain bash.
+  commands?: CustomCommand[];
 };
 
 export type RunOptions = {
@@ -43,7 +45,7 @@ export class BrowserBash implements Runner {
   #cwd: string;
 
   constructor(options: BrowserBashOptions = {}) {
-    this.#bash = new Bash({ env: options.env, cwd: options.cwd });
+    this.#bash = new Bash({ env: options.env, cwd: options.cwd, customCommands: options.commands });
     this.#env = { ...options.env };
     this.#cwd = options.cwd ?? '/home/user';
   }

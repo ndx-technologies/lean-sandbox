@@ -16,12 +16,14 @@ export type WebSocketLike = {
 };
 
 export type WebSocketConstructor = {
-  new (url: string): WebSocketLike;
+  new(url: string): WebSocketLike;
   readonly OPEN: number;
 };
 
 export type ServeOptions = {
-  bash?: Runner;
+  bash: Runner;
+  authToken?: string;
+  params?: Record<string, string>;
   log?: (message: string) => void;
   signal?: AbortSignal;
   WebSocket?: WebSocketConstructor;
@@ -32,15 +34,21 @@ export function serveBrowserSandbox(
   sandboxID: BrowserSandboxID,
   url: string,
   accessToken: string,
-  options: ServeOptions = {},
+  options: ServeOptions,
 ): Promise<void> {
   const WebSocketImpl = options.WebSocket ?? (WebSocket as unknown as WebSocketConstructor);
   const vm = sandbox(sandboxID, options.bash);
-  const log = options.log ?? (() => {});
+  const log = options.log ?? (() => { });
   const wsURL = new URL(url);
   if (wsURL.protocol === 'https:') wsURL.protocol = 'wss:';
   else if (wsURL.protocol === 'http:') wsURL.protocol = 'ws:';
   wsURL.searchParams.set('token', accessToken);
+  if (options.authToken !== undefined && options.authToken !== '') {
+    wsURL.searchParams.set('access_token', options.authToken);
+  }
+  for (const [name, value] of Object.entries(options.params ?? {})) {
+    wsURL.searchParams.set(name, value);
+  }
   const socket = new WebSocketImpl(wsURL.toString());
 
   const send = (id: string, result: BrowserResult): void => {

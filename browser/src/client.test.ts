@@ -71,8 +71,9 @@ class FakeSocket implements WebSocketLike {
 const FakeWebSocket = FakeSocket as unknown as WebSocketConstructor;
 const TOKEN = 'tok';
 
-function serve(id: string, options: ServeOptions = {}): Promise<void> {
+function serve(id: string, options: Partial<ServeOptions> = {}): Promise<void> {
   return serveBrowserSandbox(id, `http://cp/channels/${id}`, TOKEN, {
+    bash: new BrowserBash(),
     WebSocket: FakeWebSocket,
     ...options,
   });
@@ -118,6 +119,19 @@ beforeEach(() => {
 });
 
 describe('serveBrowserSandbox', () => {
+  test('a dial carries the sandbox token, and the caller token when there is one', async () => {
+    const serving = serve('one', { authToken: 'jwt' });
+
+    // A browser cannot put a header on a socket, so both tokens name the request in the only place it has: the edge in
+    // front of the API wants the tab's own token as well as the sandbox one.
+    expect(lastSocket().url).toBe('ws://cp/channels/one?token=tok&access_token=jwt');
+    expect(serve('plain')).toBeDefined();
+    expect(lastSocket().url).toBe('ws://cp/channels/plain?token=tok');
+
+    lastSocket().close();
+    await serving;
+  });
+
   test('runs a command and sends the result back on the channel', async () => {
     const serving = serve('one');
     const socket = lastSocket();

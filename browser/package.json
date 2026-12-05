@@ -24,7 +24,7 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0"
   },
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "lean-sandbox client",
   "license": "MIT",
   "main": "./dist/index.js",
@@ -33,6 +33,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./bash": {
+      "types": "./dist/bash.d.ts",
+      "default": "./dist/bash.js"
     }
   },
   "files": [
@@ -46,5 +50,6 @@
   "homepage": "https://github.com/ndx-technologies/lean-sandbox/tree/master/browser",
   "bugs": {
     "url": "https://github.com/ndx-technologies/lean-sandbox/issues"
-  }
+  },
+  "sideEffects": false
 }

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
+import { defineCommand } from 'just-bash';
+
 import { BrowserBash, DEFAULT_TIMEOUT_MS } from './bash';
 
 describe('BrowserBash', () => {
@@ -56,5 +58,23 @@ describe('BrowserBash', () => {
     const result = await bash.run('echo "KEEP=$KEEP KEPT=$KEPT SHLVL=${SHLVL:-}"');
     expect(result.stdout).toBe('KEEP=yes KEPT=1 SHLVL=\n');
     expect(bash.env['PS1']).toBeUndefined();
+  });
+});
+
+// A host registers what the sandbox offers beyond bash: the shell runs it like any other command, pipes its output,
+// and its exit code comes back through the same run as the built-ins'.
+describe('custom commands', () => {
+  test('runs a command the host registered', async () => {
+    const page = defineCommand('page', async (args) => ({
+      stdout: `asked the page: ${args.join(' ')}\n`,
+      stderr: '',
+      exitCode: 0,
+    }));
+    const bash = new BrowserBash({ commands: [page] });
+
+    const outcome = await bash.run('page milk | cat');
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout).toBe('asked the page: milk\n');
   });
 });
