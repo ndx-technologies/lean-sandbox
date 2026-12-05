@@ -1,6 +1,8 @@
 # lean-sandbox
 
-Minimal Go sandbox on Kubernetes: claim a box, open a persistent bash session, run commands, get stdout/stderr/exit code.
+Minimal sandbox on Kubernetes/Browser: claim a box, open a persistent bash session, run commands, get stdout/stderr/exit code.
+
+Sandboxes can run in Javascript browser runtime by providing bash-like environment over websocket.
 
 Deploy control plane (single Pod/Service), it will maintain a warm pool of sandbox Pods. Then simply,
 

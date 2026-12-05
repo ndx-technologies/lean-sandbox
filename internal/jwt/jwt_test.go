@@ -139,3 +139,80 @@ func TestParsePublicKey(t *testing.T) {
 		t.Fatal("expected error for invalid DER")
 	}
 }
+
+func TestSignIncludesThumbprintKid(t *testing.T) {
+	key, _, err := GenerateKey()
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	tok, err := Sign(key, "sb-1", time.Hour)
+	if err != nil {
+		t.Fatalf("Sign: %v", err)
+	}
+	parts := strings.Split(tok, ".")
+	hb, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		t.Fatalf("decode header: %v", err)
+	}
+	var h struct {
+		Alg string `json:"alg"`
+		Typ string `json:"typ"`
+		Kid string `json:"kid"`
+	}
+	if err := json.Unmarshal(hb, &h); err != nil {
+		t.Fatalf("header: %v", err)
+	}
+	if h.Alg != "RS256" || h.Typ != "JWT" {
+		t.Fatalf("header = %+v", h)
+	}
+	if want := Thumbprint(&key.PublicKey); h.Kid != want {
+		t.Fatalf("kid = %q, want %q", h.Kid, want)
+	}
+}
+
+func TestJWK(t *testing.T) {
+	key, _, err := GenerateKey()
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	k := JWK(&key.PublicKey)
+	if k.Kty != "RSA" || k.Use != "sig" || k.Alg != "RS256" {
+		t.Fatalf("jwk = %+v", k)
+	}
+	if want := Thumbprint(&key.PublicKey); k.Kid != want {
+		t.Fatalf("kid = %q, want %q", k.Kid, want)
+	}
+	n, err := base64.RawURLEncoding.DecodeString(k.N)
+	if err != nil {
+		t.Fatalf("decode n: %v", err)
+	}
+	if string(n) != string(key.N.Bytes()) {
+		t.Fatal("n does not match the key modulus")
+	}
+	e, err := base64.RawURLEncoding.DecodeString(k.E)
+	if err != nil {
+		t.Fatalf("decode e: %v", err)
+	}
+	exp := 0
+	for _, b := range e {
+		exp = exp<<8 | int(b)
+	}
+	if exp != key.E {
+		t.Fatalf("e = %d, want %d", exp, key.E)
+	}
+	pub, err := ParseJWK(k)
+	if err != nil {
+		t.Fatalf("ParseJWK: %v", err)
+	}
+	if pub.N.Cmp(key.N) != 0 || pub.E != key.E {
+		t.Fatal("ParseJWK did not round-trip the key")
+	}
+}
+
+func TestThumbprintDiffersByKey(t *testing.T) {
+	key1, _, _ := GenerateKey()
+	key2, _, _ := GenerateKey()
+	if Thumbprint(&key1.PublicKey) == Thumbprint(&key2.PublicKey) {
+		t.Fatal("distinct keys produced the same thumbprint")
+	}
+}

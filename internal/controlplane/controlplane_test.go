@@ -2,6 +2,9 @@ package controlplane
 
 import (
 	"context"
+	"encoding/json/v2"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -22,11 +25,9 @@ func newTestCP(t *testing.T) *ControlPlane {
 		ReconcileEvery: time.Minute,
 	}
 	config = config.WithDefaults()
-	cp := &ControlPlane{
-		config:  config,
-		kube:    fake.NewSimpleClientset(),
-		byID:    map[api.SandboxID]*Sandbox{},
-		byImage: map[string][]*Sandbox{},
+	cp, err := NewWithKube(config, fake.NewSimpleClientset())
+	if err != nil {
+		t.Fatal(err)
 	}
 	return cp
 }
@@ -262,5 +263,35 @@ func TestOnPodEventKeepsReadyPod(t *testing.T) {
 	}
 	if !podExists(t, cp, sb.PodName) {
 		t.Fatal("ready pod was incorrectly deleted")
+	}
+}
+
+func TestJWKSPublic(t *testing.T) {
+	cp := newTestCP(t)
+	srv := httptest.NewServer(NewServer(cp, "secret").Handler())
+	t.Cleanup(srv.Close)
+
+	resp, err := srv.Client().Get(srv.URL + "/.well-known/jwks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200 without an API key", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/jwk-set+json" {
+		t.Fatalf("content-type = %q", ct)
+	}
+	var set api.JWKS
+	if err := json.UnmarshalRead(resp.Body, &set); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(set.Keys) != 1 {
+		t.Fatalf("keys = %d, want 1", len(set.Keys))
+	}
+	k := set.Keys[0]
+	if k.Kty != "RSA" || k.Use != "sig" || k.Alg != "RS256" || k.Kid == "" || k.N == "" || k.E == "" {
+		t.Fatalf("jwk = %+v", k)
 	}
 }

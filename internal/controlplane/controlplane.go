@@ -57,20 +57,24 @@ func New(config Config) (*ControlPlane, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kubernetes client: %w", err)
 	}
+	return NewWithKube(config, kube)
+}
 
+func NewWithKube(config Config, kube kubernetes.Interface) (*ControlPlane, error) {
 	signingKey, pubKeyB64, err := jwt.GenerateKey()
 	if err != nil {
 		return nil, fmt.Errorf("generate signing key: %w", err)
 	}
 
-	return &ControlPlane{
+	cp := &ControlPlane{
 		config:     config,
 		kube:       kube,
 		byID:       map[api.SandboxID]*Sandbox{},
 		byImage:    map[string][]*Sandbox{},
 		signingKey: signingKey,
 		pubKeyB64:  pubKeyB64,
-	}, nil
+	}
+	return cp, nil
 }
 
 // Run starts background loops: pod event listener, warm-pool reconcile and TTL janitor.

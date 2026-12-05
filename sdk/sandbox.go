@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"time"
 
 	"github.com/ndx-technologies/lean-sandbox/api"
 	"github.com/ndx-technologies/lean-sandbox/internal/tarx"
@@ -34,11 +35,7 @@ func (sb *Sandbox) Run(ctx context.Context, command string) (*api.RunResponse, e
 		return nil, err
 	}
 
-	go func(ctx context.Context) {
-		if err := sb.ControlPlane.KeepAlive(ctx, sb.Sandbox.ID); err != nil {
-			slog.ErrorContext(ctx, "cannot keep alive sandbox", "sandbox_id", sb.Sandbox.ID, "error", err)
-		}
-	}(context.Background())
+	sb.keepAlive()
 
 	return &out, nil
 }
@@ -49,11 +46,7 @@ func (sb *Sandbox) RunRequest(ctx context.Context, req api.RunRequest) (*api.Run
 		return nil, err
 	}
 
-	go func(ctx context.Context) {
-		if err := sb.ControlPlane.KeepAlive(ctx, sb.Sandbox.ID); err != nil {
-			slog.ErrorContext(ctx, "cannot keep alive sandbox", "sandbox_id", sb.Sandbox.ID, "error", err)
-		}
-	}(context.Background())
+	sb.keepAlive()
 
 	return &out, nil
 }
@@ -84,11 +77,7 @@ func (sb *Sandbox) Stream(ctx context.Context, command string) (<-chan api.Strea
 		return nil, httpError(ctx, resp)
 	}
 
-	go func(ctx context.Context) {
-		if err := sb.ControlPlane.KeepAlive(ctx, sb.Sandbox.ID); err != nil {
-			slog.ErrorContext(ctx, "cannot keep alive sandbox", "sandbox_id", sb.Sandbox.ID, "error", err)
-		}
-	}(context.Background())
+	sb.keepAlive()
 
 	events := make(chan api.StreamEvent, 64)
 	go func() {
@@ -128,9 +117,21 @@ func (sb *Sandbox) Stream(ctx context.Context, command string) (<-chan api.Strea
 	return events, nil
 }
 
-// Close closes the sandbox's session so a fresh one can be started.
 func (sb *Sandbox) Close(ctx context.Context) error {
 	return sb.do(ctx, http.MethodDelete, "/v1/session", nil, nil)
+}
+
+func (sb *Sandbox) keepAlive() {
+	if sb.ControlPlane == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := sb.ControlPlane.KeepAlive(ctx, sb.Sandbox.ID); err != nil {
+			slog.ErrorContext(ctx, "cannot keep alive sandbox", "sandbox_id", sb.Sandbox.ID, "error", err)
+		}
+	}()
 }
 
 func (sb *Sandbox) do(ctx context.Context, method, path string, body, out any) error {

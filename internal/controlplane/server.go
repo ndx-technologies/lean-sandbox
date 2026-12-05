@@ -6,15 +6,14 @@ import (
 	"net/http"
 
 	"github.com/ndx-technologies/lean-sandbox/api"
+	"github.com/ndx-technologies/lean-sandbox/internal/jwt"
 )
 
-// Server is the control plane HTTP API.
 type Server struct {
 	cp     *ControlPlane
 	apiKey string
 }
 
-// NewServer returns the HTTP API for a control plane. apiKey empty disables auth.
 func NewServer(cp *ControlPlane, apiKey string) *Server { return &Server{cp: cp, apiKey: apiKey} }
 
 func (s *Server) Handler() http.Handler {
@@ -25,10 +24,31 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /v1/sandboxes", s.handleCreate)
 	mux.HandleFunc("GET /v1/sandboxes/{id}", s.handleGet)
+	mux.HandleFunc("POST /v1/sandboxes/{id}/token", s.handleMintToken)
 	mux.HandleFunc("POST /v1/sandboxes/{id}/keepalive", s.handleKeepAlive)
 	mux.HandleFunc("DELETE /v1/sandboxes/{id}", s.handleDelete)
 	mux.HandleFunc("GET /v1/sandboxes", s.handleList)
-	return apiKeyMiddleware(s.apiKey, mux)
+
+	root := http.NewServeMux()
+	root.HandleFunc("GET /.well-known/jwks.json", s.handleJWKS)
+	root.Handle("/", apiKeyMiddleware(s.apiKey, mux))
+	return root
+}
+
+func (s *Server) handleJWKS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/jwk-set+json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_ = json.MarshalWrite(w, api.JWKS{Keys: []api.JWK{jwt.JWK(&s.cp.signingKey.PublicKey)}})
+}
+
+func (s *Server) handleMintToken(w http.ResponseWriter, r *http.Request) {
+	id, err := api.SandboxIDFromString(r.PathValue("id"))
+	if err != nil {
+		writeCPErr(w, http.StatusBadRequest, "invalid sandbox id")
+		return
+	}
+	writeCPJSON(w, http.StatusOK, api.SandboxToken{AccessToken: s.cp.mintJWT(id)})
 }
 
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {

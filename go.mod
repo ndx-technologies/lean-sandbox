@@ -3,6 +3,7 @@ module github.com/ndx-technologies/lean-sandbox
 go 1.27.0
 
 require (
+	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
 	k8s.io/api v0.37.1
 	k8s.io/apimachinery v0.37.1
 	k8s.io/client-go v0.37.1

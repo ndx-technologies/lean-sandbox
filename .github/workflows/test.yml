@@ -22,5 +22,19 @@ jobs:
       - name: test
         run: go test -short -cover ./...
 
+      - name: bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: browser-client
+        working-directory: browser
+        run: |
+          bun install --frozen-lockfile
+          bun run lint
+          bun run analyse
+          bun run format:check
+          bun test src
+
       - name: test-sandbox
         run: go test ./tests/

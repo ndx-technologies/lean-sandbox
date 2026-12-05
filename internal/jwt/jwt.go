@@ -1,7 +1,3 @@
-// Package jwt implements the minimal RS256 JWT used by lean-sandbox: the
-// control plane signs sandbox tokens with its private key, and agents verify
-// them with the control plane's public key. Stdlib-only (crypto/rsa, sha256,
-// x509, base64, json) — no external JWT dependency.
 package jwt
 
 import (
@@ -14,8 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"strings"
 	"time"
+
+	"github.com/ndx-technologies/lean-sandbox/api"
 )
 
 type Claims struct {
@@ -24,10 +23,69 @@ type Claims struct {
 	Exp int64  `json:"exp"`
 }
 
-// Sign mints an RS256 JWT for subject sub, expiring after ttl.
+type header struct {
+	Alg string `json:"alg"`
+	Typ string `json:"typ"`
+	Kid string `json:"kid,omitempty"`
+}
+
+func Thumbprint(pub *rsa.PublicKey) string {
+	canonical, _ := json.Marshal(struct {
+		E   string `json:"e"`
+		Kty string `json:"kty"`
+		N   string `json:"n"`
+	}{
+		E:   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes()),
+		Kty: "RSA",
+		N:   base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
+	})
+	sum := sha256.Sum256(canonical)
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func JWK(pub *rsa.PublicKey) api.JWK {
+	return api.JWK{
+		Kty: "RSA",
+		Use: "sig",
+		Alg: "RS256",
+		Kid: Thumbprint(pub),
+		N:   base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
+		E:   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes()),
+	}
+}
+
+func ParseJWK(k api.JWK) (*rsa.PublicKey, error) {
+	if k.Kty != "RSA" {
+		return nil, fmt.Errorf("jwt: jwk kty %q not supported", k.Kty)
+	}
+	n, err := base64.RawURLEncoding.DecodeString(k.N)
+	if err != nil {
+		return nil, fmt.Errorf("jwt: jwk n: %w", err)
+	}
+	e, err := base64.RawURLEncoding.DecodeString(k.E)
+	if err != nil {
+		return nil, fmt.Errorf("jwt: jwk e: %w", err)
+	}
+	if len(n) == 0 || len(e) == 0 || len(e) > 4 {
+		return nil, errors.New("jwt: invalid rsa jwk")
+	}
+	exp := 0
+	for _, b := range e {
+		exp = exp<<8 | int(b)
+	}
+	if exp == 0 {
+		return nil, errors.New("jwt: invalid rsa jwk exponent")
+	}
+	return &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: exp}, nil
+}
+
 func Sign(key *rsa.PrivateKey, sub string, ttl time.Duration) (string, error) {
 	now := time.Now()
-	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
+	hb, err := json.Marshal(header{Alg: "RS256", Typ: "JWT", Kid: Thumbprint(&key.PublicKey)})
+	if err != nil {
+		return "", err
+	}
+	header := base64.RawURLEncoding.EncodeToString(hb)
 	cl, err := json.Marshal(Claims{Sub: sub, Iat: now.Unix(), Exp: now.Add(ttl).Unix()})
 	if err != nil {
 		return "", err
@@ -41,9 +99,6 @@ func Sign(key *rsa.PrivateKey, sub string, ttl time.Duration) (string, error) {
 	return header + "." + payload + "." + base64.RawURLEncoding.EncodeToString(sig), nil
 }
 
-// Verify validates an RS256 JWT signed by the control plane. It accepts only
-// RS256 (rejecting alg=none and anything else), requires sub to match
-// sandboxID, and rejects expired or future-issued tokens.
 func Verify(token string, pub *rsa.PublicKey, sandboxID string, now time.Time) error {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
@@ -54,14 +109,15 @@ func Verify(token string, pub *rsa.PublicKey, sandboxID string, now time.Time) e
 	if err != nil {
 		return fmt.Errorf("jwt header: %w", err)
 	}
-	var h struct {
-		Alg string `json:"alg"`
-	}
+	var h header
 	if err := json.Unmarshal(hb, &h); err != nil {
 		return fmt.Errorf("jwt header: %w", err)
 	}
 	if h.Alg != "RS256" {
 		return fmt.Errorf("jwt: alg %q not allowed", h.Alg)
+	}
+	if h.Kid != "" && h.Kid != Thumbprint(pub) {
+		return errors.New("jwt: kid mismatch")
 	}
 
 	pb, err := base64.RawURLEncoding.DecodeString(parts[1])
@@ -93,9 +149,6 @@ func Verify(token string, pub *rsa.PublicKey, sandboxID string, now time.Time) e
 	return nil
 }
 
-// GenerateKey returns a fresh RSA signing key plus the base64 SPKI public key
-// for injection into agent pods. Regenerating on each control plane start
-// invalidates all previously minted tokens.
 func GenerateKey() (*rsa.PrivateKey, string, error) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -108,8 +161,6 @@ func GenerateKey() (*rsa.PrivateKey, string, error) {
 	return key, base64.StdEncoding.EncodeToString(der), nil
 }
 
-// ParsePublicKey decodes a base64 SPKI DER RSA public key, as injected into an
-// agent via -controlplane-public-key.
 func ParsePublicKey(b64 string) (*rsa.PublicKey, error) {
 	der, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil {

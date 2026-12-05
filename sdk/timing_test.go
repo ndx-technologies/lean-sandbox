@@ -15,8 +15,12 @@ func TestTiming(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode: skipping live-sandbox timing test")
 	}
+	baseURL := os.Getenv("CONTROL_PLANE_URL")
+	if baseURL == "" {
+		t.Skip("CONTROL_PLANE_URL not set: skipping live-sandbox timing test")
+	}
 	cp := &sdk.ControlPlane{
-		BaseURL:    os.Getenv("CONTROL_PLANE_URL"),
+		BaseURL:    baseURL,
 		APIKey:     os.Getenv("CONTROL_PLANE_API_KEY"),
 		HTTPClient: http.DefaultClient,
 	}
