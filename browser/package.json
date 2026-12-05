@@ -24,8 +24,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0"
   },
-  "version": "0.1.0",
-  "description": "Browser sandbox client: a bash session in the page and the websocket channel that serves it.",
+  "version": "0.1.1",
+  "description": "lean-sandbox client",
   "license": "MIT",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
