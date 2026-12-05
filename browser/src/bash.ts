@@ -1,4 +1,4 @@
-import { Bash, type CustomCommand } from 'just-bash';
+import { Bash, type BashOptions } from 'just-bash';
 
 export const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 
@@ -8,12 +8,7 @@ const NEVER_PERSIST = new Set(['PS1', 'PS2', 'PS3', 'PS4', 'PROMPT_COMMAND', '_'
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-export type BrowserBashOptions = {
-  env?: Record<string, string>;
-  cwd?: string;
-  // Commands the host registers beside the shell's own: what a sandbox offers beyond a plain bash.
-  commands?: CustomCommand[];
-};
+export type BrowserBashOptions = BashOptions;
 
 export type RunOptions = {
   maxStdout?: number;
@@ -45,7 +40,7 @@ export class BrowserBash implements Runner {
   #cwd: string;
 
   constructor(options: BrowserBashOptions = {}) {
-    this.#bash = new Bash({ env: options.env, cwd: options.cwd, customCommands: options.commands });
+    this.#bash = new Bash(options);
     this.#env = { ...options.env };
     this.#cwd = options.cwd ?? '/home/user';
   }

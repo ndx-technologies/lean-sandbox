@@ -31,6 +31,32 @@ describe('BrowserBash', () => {
     expect(result.stderr).toBe('oops\n');
   });
 
+  test('registers curl only when network is configured', async () => {
+    const off = new BrowserBash();
+    const absent = await off.run('command -v curl');
+    expect(absent.exitCode).toBe(1);
+
+    const on = new BrowserBash({ network: { dangerouslyAllowFullInternetAccess: true } });
+    const present = await on.run('command -v curl');
+    expect(present.exitCode).toBe(0);
+    expect(present.stdout).toBe('/usr/bin/curl\n');
+  });
+
+  test('full network access lets curl reach a host', async () => {
+    const server = Bun.serve({ port: 0, fetch: () => new Response('hello from net\n') });
+    try {
+      const bash = new BrowserBash({
+        network: { dangerouslyAllowFullInternetAccess: true, denyPrivateRanges: false },
+      });
+      const result = await bash.run(`curl -sS http://127.0.0.1:${server.port}/`);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toBe('hello from net\n');
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test('spills output past the cap to a readable file', async () => {
     const bash = new BrowserBash();
     const result = await bash.run('seq 1 1000', { maxStdout: 100 });
@@ -70,7 +96,7 @@ describe('custom commands', () => {
       stderr: '',
       exitCode: 0,
     }));
-    const bash = new BrowserBash({ commands: [page] });
+    const bash = new BrowserBash({ customCommands: [page] });
 
     const outcome = await bash.run('page milk | cat');
 
