@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"sync"
 
 	"github.com/ndx-technologies/lean-sandbox/api"
 	"github.com/ndx-technologies/lean-sandbox/internal/jwt"
@@ -16,6 +17,9 @@ type ControlPlane struct {
 	BaseURL    string
 	APIKey     string
 	HTTPClient *http.Client
+
+	mu  sync.Mutex
+	key *rsa.PublicKey
 }
 
 func (s *ControlPlane) NewSandbox(ctx context.Context, req api.SandboxRequest) (*Sandbox, error) {
@@ -95,13 +99,49 @@ func (s *ControlPlane) JWKS(ctx context.Context) (api.JWKS, error) {
 }
 
 func (s *ControlPlane) PublicKey(ctx context.Context) (*rsa.PublicKey, error) {
-	set, err := s.JWKS(ctx)
+	return s.publicKey(ctx, false)
+}
+
+func (s *ControlPlane) RefreshPublicKey(ctx context.Context) (*rsa.PublicKey, error) {
+	return s.publicKey(ctx, true)
+}
+
+func (s *ControlPlane) publicKey(ctx context.Context, refresh bool) (*rsa.PublicKey, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.key != nil && !refresh {
+		return s.key, nil
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.BaseURL+"/.well-known/jwks.json", nil)
 	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if s.APIKey != "" {
+		req.Header.Set(api.APIKeyHeader, s.APIKey)
+	}
+	resp, err := s.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, httpError(ctx, resp)
+	}
+	var set api.JWKS
+	if err := json.UnmarshalRead(resp.Body, &set); err != nil {
 		return nil, err
 	}
 	for _, k := range set.Keys {
 		if k.Kty == "RSA" && (k.Use == "" || k.Use == "sig") {
-			return jwt.ParseJWK(k)
+			key, err := jwt.ParseJWK(k)
+			if err != nil {
+				return nil, err
+			}
+			s.key = key
+			return key, nil
 		}
 	}
 	return nil, errors.New("sdk: no RSA signing key in jwks")

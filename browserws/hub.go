@@ -84,6 +84,32 @@ func NewVerifier(pub *rsa.PublicKey) TokenVerifier {
 	}
 }
 
+type Keys interface {
+	PublicKey(ctx context.Context) (*rsa.PublicKey, error)
+	RefreshPublicKey(ctx context.Context) (*rsa.PublicKey, error)
+}
+
+func NewControlPlaneVerifier(keys Keys) TokenVerifier {
+	return func(token string, id api.SandboxID) error {
+		ctx, cancel := context.WithTimeout(context.Background(), keysTimeout)
+		defer cancel()
+
+		if pub, err := keys.PublicKey(ctx); err == nil {
+			if err := jwt.Verify(token, pub, id.String(), time.Now()); err == nil {
+				return nil
+			}
+		}
+
+		pub, err := keys.RefreshPublicKey(ctx)
+		if err != nil {
+			return err
+		}
+		return jwt.Verify(token, pub, id.String(), time.Now())
+	}
+}
+
+const keysTimeout = 5 * time.Second
+
 type Hub struct {
 	config   Config
 	verify   TokenVerifier

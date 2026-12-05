@@ -2,6 +2,7 @@ package browserws
 
 import (
 	"context"
+	"crypto/rsa"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/ndx-technologies/lean-sandbox/api"
+	"github.com/ndx-technologies/lean-sandbox/internal/jwt"
 )
 
 func newTestHub(t *testing.T, verify TokenVerifier) (*Hub, *httptest.Server) {
@@ -315,4 +317,68 @@ func TestHubRejectsBadToken(t *testing.T) {
 	if resp == nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("status = %v, want 401", resp)
 	}
+}
+
+func TestControlPlaneVerifier(t *testing.T) {
+	id := api.NewSandboxID()
+
+	cached, _, err := jwt.GenerateKey()
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	rotated, _, err := jwt.GenerateKey()
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+
+	keys := &fakeKeys{key: cached}
+	verify := NewControlPlaneVerifier(keys)
+
+	token, err := jwt.Sign(cached, id.String(), time.Minute)
+	if err != nil {
+		t.Fatalf("Sign: %v", err)
+	}
+	if err := verify(token, id); err != nil {
+		t.Fatalf("cached key: %v", err)
+	}
+	if keys.public != 1 || keys.refresh != 0 {
+		t.Fatalf("public=%d refresh=%d, want 1 and 0", keys.public, keys.refresh)
+	}
+
+	// A restarted control plane signs with a new keypair; the verifier refetches once.
+	keys.next = rotated
+	fresh, err := jwt.Sign(rotated, id.String(), time.Minute)
+	if err != nil {
+		t.Fatalf("Sign: %v", err)
+	}
+	if err := verify(fresh, id); err != nil {
+		t.Fatalf("rotated key: %v", err)
+	}
+	if keys.refresh != 1 {
+		t.Fatalf("refresh=%d, want 1", keys.refresh)
+	}
+
+	if err := verify("garbage", id); err == nil {
+		t.Fatal("want an error for a malformed token")
+	}
+}
+
+type fakeKeys struct {
+	key     *rsa.PrivateKey
+	next    *rsa.PrivateKey
+	public  int
+	refresh int
+}
+
+func (k *fakeKeys) PublicKey(context.Context) (*rsa.PublicKey, error) {
+	k.public++
+	return &k.key.PublicKey, nil
+}
+
+func (k *fakeKeys) RefreshPublicKey(context.Context) (*rsa.PublicKey, error) {
+	k.refresh++
+	if k.next != nil {
+		k.key = k.next
+	}
+	return &k.key.PublicKey, nil
 }
