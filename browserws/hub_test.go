@@ -3,6 +3,7 @@ package browserws
 import (
 	"context"
 	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"net/http"
@@ -432,6 +433,41 @@ func waitForWatching(t *testing.T, hub *Hub, id api.SandboxID, want int) {
 			t.Fatalf("watching = %d, want %d", n, want)
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestSandboxIDOf(t *testing.T) {
+	key, _, err := jwt.GenerateKey()
+	if err != nil {
+		t.Fatalf("GenerateKey: %s", err)
+	}
+	id := api.NewSandboxID()
+
+	token, err := jwt.Sign(key, id.String(), time.Minute)
+	if err != nil {
+		t.Fatalf("Sign: %s", err)
+	}
+
+	got, err := SandboxIDOf(token)
+	if err != nil {
+		t.Fatalf("SandboxIDOf: %s", err)
+	}
+	if got != id {
+		t.Fatalf("id = %s, want %s", got, id)
+	}
+
+	for name, bad := range map[string]string{
+		"empty":      "",
+		"two parts":  "a.b",
+		"bad base64": "a.!!!.c",
+		"no subject": func() string {
+			claims := base64.RawURLEncoding.EncodeToString([]byte(`{"iat":1,"exp":2}`))
+			return "hdr." + claims + ".sig"
+		}(),
+	} {
+		if _, err := SandboxIDOf(bad); err == nil {
+			t.Fatalf("%s: no error", name)
+		}
 	}
 }
 

@@ -108,6 +108,15 @@ func (c Config) WithDefaults() Config {
 
 type TokenVerifier func(token string, id api.SandboxID) error
 
+// SandboxIDOf reads the sandbox id from token. Never trust the answer until Verify passes.
+func SandboxIDOf(token string) (api.SandboxID, error) {
+	subject, err := jwt.Subject(token)
+	if err != nil {
+		return api.SandboxID{}, err
+	}
+	return api.SandboxIDFromString(subject)
+}
+
 func NewVerifier(pub *rsa.PublicKey) TokenVerifier {
 	return func(token string, id api.SandboxID) error {
 		return jwt.Verify(token, pub, id.String(), time.Now())

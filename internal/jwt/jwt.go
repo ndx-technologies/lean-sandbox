@@ -176,3 +176,24 @@ func ParsePublicKey(b64 string) (*rsa.PublicKey, error) {
 	}
 	return rsaPub, nil
 }
+
+// Subject reads the subject of a token without checking its signature: the id is what the signature
+// is checked against, so it has to be read first. Never trust the answer until Verify passes.
+func Subject(token string) (string, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return "", errors.New("jwt: malformed")
+	}
+	pb, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", fmt.Errorf("jwt claims: %w", err)
+	}
+	var c Claims
+	if err := json.Unmarshal(pb, &c); err != nil {
+		return "", fmt.Errorf("jwt claims: %w", err)
+	}
+	if c.Sub == "" {
+		return "", errors.New("jwt: no subject")
+	}
+	return c.Sub, nil
+}
