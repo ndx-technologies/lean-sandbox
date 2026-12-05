@@ -1,5 +1,5 @@
 export { BrowserBash, DEFAULT_TIMEOUT_MS } from './bash';
-export type { BrowserBashOptions, RunOptions, RunOutcome } from './bash';
+export type { BrowserBashOptions, RunOptions, RunOutcome, Runner } from './bash';
 export { channelURL, joinURL, resolveBrowserChannel, serveBrowserSandbox } from './client';
 export type { ServeOptions, SocketEvent, WebSocketConstructor, WebSocketLike } from './client';
 export type {

@@ -28,12 +28,16 @@ export type RunOutcome = {
   stderrPath?: string;
 };
 
+export type Runner = {
+  run(command: string, options?: RunOptions): Promise<RunOutcome>;
+};
+
 type Stream = {
   text: string;
   path?: string;
 };
 
-export class BrowserBash {
+export class BrowserBash implements Runner {
   readonly #bash: Bash;
   #env: Record<string, string>;
   #cwd: string;

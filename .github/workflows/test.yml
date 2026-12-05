@@ -34,6 +34,7 @@ jobs:
           bun run lint
           bun run analyse
           bun run format:check
+          bun run build
           bun test src
 
       - name: test-sandbox

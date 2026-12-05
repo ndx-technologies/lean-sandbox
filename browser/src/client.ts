@@ -1,4 +1,5 @@
 import { BrowserBash } from './bash';
+import type { Runner } from './bash';
 import type {
   BrowserChannel,
   BrowserEvent,
@@ -27,7 +28,7 @@ export type WebSocketConstructor = {
 };
 
 export type ServeOptions = {
-  bash?: BrowserBash;
+  bash?: Runner;
   log?: (message: string) => void;
   signal?: AbortSignal;
   WebSocket?: WebSocketConstructor;
