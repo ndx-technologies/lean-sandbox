@@ -37,5 +37,14 @@
   },
   "files": [
     "dist"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ndx-technologies/lean-sandbox.git",
+    "directory": "browser"
+  },
+  "homepage": "https://github.com/ndx-technologies/lean-sandbox/tree/master/browser",
+  "bugs": {
+    "url": "https://github.com/ndx-technologies/lean-sandbox/issues"
+  }
 }
