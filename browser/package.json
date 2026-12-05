@@ -24,7 +24,7 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0"
   },
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "lean-sandbox client",
   "license": "MIT",
   "main": "./dist/index.js",

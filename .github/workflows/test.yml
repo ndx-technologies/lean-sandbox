@@ -10,6 +10,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
+    services:
+      redis:
+        image: redis:8.8.0-alpine
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+
     steps:
       - name: code
         uses: actions/checkout@v4
@@ -38,4 +49,6 @@ jobs:
           bun test src
 
       - name: test-sandbox
+        env:
+          REDIS_URL: redis://localhost:6379
         run: go test ./tests/
