@@ -5,10 +5,11 @@ import { serveBrowserSandbox } from './client';
 
 const USAGE = `usage: bun run src/main.ts --channel-url URL --access-token TOKEN [--verbose]
 
-Joins a browser sandbox channel that a trusted backend created, and
-executes the commands it receives with just-bash until the channel closes.
-The access token is an ephemeral per-sandbox JWT; no control plane API key is
-involved. Prints {"status":"connected"} once the channel is open.`;
+Joins a browser sandbox channel that a trusted backend created and hands to
+this client, and executes the commands it receives with just-bash until the
+channel closes. The access token is an ephemeral per-sandbox JWT; no control
+plane API key is involved. Prints {"status":"connected"} once the channel is
+open.`;
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
@@ -46,14 +47,11 @@ async function main(): Promise<void> {
   process.on('SIGTERM', onSignal);
 
   try {
-    await serveBrowserSandbox(
-      { channel_url: channelURL, access_token: accessToken },
-      {
-        ...(log === undefined ? {} : { log }),
-        signal: stop.signal,
-        onOpen: () => process.stdout.write('{"status":"connected"}\n'),
-      },
-    );
+    await serveBrowserSandbox(channelURL, accessToken, {
+      ...(log === undefined ? {} : { log }),
+      signal: stop.signal,
+      onOpen: () => process.stdout.write('{"status":"connected"}\n'),
+    });
   } finally {
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);

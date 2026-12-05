@@ -1,5 +1,3 @@
-export type BrowserSandboxID = string;
-
 export type BrowserRunID = number;
 
 export type BrowserEventType = 'run' | 'cancel';
@@ -20,13 +18,4 @@ export type BrowserResult = {
   exit_code: number;
   stdout_path?: string;
   stderr_path?: string;
-};
-
-export type BrowserChannel = {
-  id: BrowserSandboxID;
-  access_token: string;
-};
-
-export type BrowserSandbox = BrowserChannel & {
-  channel_url: string;
 };

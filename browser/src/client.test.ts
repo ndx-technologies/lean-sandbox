@@ -2,15 +2,11 @@ import { describe, expect, test } from 'bun:test';
 
 import { BrowserBash } from './bash';
 import {
-  channelURL,
-  joinURL,
-  resolveBrowserChannel,
   serveBrowserSandbox,
   type SocketEvent,
   type WebSocketConstructor,
   type WebSocketLike,
 } from './client';
-import type { BrowserSandbox } from './protocol';
 
 class FakeSocket implements WebSocketLike {
   static readonly OPEN = 1;
@@ -67,13 +63,7 @@ class FakeSocket implements WebSocketLike {
 
 const FakeWebSocket = FakeSocket as unknown as WebSocketConstructor;
 
-function sandbox(channelUrl: string): BrowserSandbox {
-  return {
-    id: 's1',
-    channel_url: channelUrl,
-    access_token: 'tok',
-  };
-}
+const TOKEN = 'tok';
 
 async function waitFor(check: () => boolean, timeoutMs = 5_000): Promise<void> {
   const start = Date.now();
@@ -83,54 +73,17 @@ async function waitFor(check: () => boolean, timeoutMs = 5_000): Promise<void> {
   }
 }
 
-describe('channelURL', () => {
-  test('upgrades http to ws and carries the access token', () => {
-    const url = channelURL(sandbox('http://127.0.0.1:8080/v1/browser/sandboxes/s1/channel'));
-    expect(url.startsWith('ws://')).toBe(true);
-    expect(new URL(url).searchParams.get('token')).toBe('tok');
-  });
-
-  test('upgrades https to wss', () => {
-    const url = channelURL(sandbox('https://sandbox.example/v1/browser/sandboxes/s1/channel'));
-    expect(url.startsWith('wss://')).toBe(true);
-  });
-});
-
-describe('joinURL', () => {
-  test('keeps a proxy path prefix', () => {
-    expect(joinURL('https://api.example/gateway', 'v1/browser/sandboxes')).toBe(
-      'https://api.example/gateway/v1/browser/sandboxes',
-    );
-    expect(joinURL('https://api.example/gateway/', '/v1/browser/sandboxes')).toBe(
-      'https://api.example/gateway/v1/browser/sandboxes',
-    );
-  });
-});
-
-describe('resolveBrowserChannel', () => {
-  test('resolves the relative channel path against the reachable base', () => {
-    const resolved = resolveBrowserChannel('https://api.example/gateway', {
-      id: 's1',
-      access_token: 'tok',
-    });
-
-    expect(resolved.channel_url).toBe(
-      'https://api.example/gateway/v1/browser/sandboxes/s1/channel',
-    );
-    expect(resolved.access_token).toBe('tok');
-    expect(resolved.id).toBe('s1');
-  });
-});
-
 describe('serveBrowserSandbox', () => {
   test('runs a command and sends the result back on the channel', async () => {
     FakeSocket.instances = [];
-    const serving = serveBrowserSandbox(sandbox('http://cp/v1/browser/sandboxes/s1/channel'), {
+    const serving = serveBrowserSandbox('http://cp/channels/s1', TOKEN, {
       bash: new BrowserBash(),
       WebSocket: FakeWebSocket,
     });
     const socket = FakeSocket.instances[0];
     if (socket === undefined) throw new Error('socket not created');
+
+    expect(socket.url).toBe('ws://cp/channels/s1?token=tok');
 
     socket.open();
     socket.receive(JSON.stringify({ type: 'run', id: 1, command: 'echo hi' }));
@@ -151,7 +104,7 @@ describe('serveBrowserSandbox', () => {
 
   test('cancels an in-flight command', async () => {
     FakeSocket.instances = [];
-    const serving = serveBrowserSandbox(sandbox('http://cp/v1/browser/sandboxes/s1/channel'), {
+    const serving = serveBrowserSandbox('http://cp/channels/s1', TOKEN, {
       bash: new BrowserBash(),
       WebSocket: FakeWebSocket,
     });
@@ -176,7 +129,7 @@ describe('serveBrowserSandbox', () => {
   test('reports readiness once the channel opens', async () => {
     FakeSocket.instances = [];
     let opened = 0;
-    const serving = serveBrowserSandbox(sandbox('http://cp/v1/browser/sandboxes/s1/channel'), {
+    const serving = serveBrowserSandbox('http://cp/channels/s1', TOKEN, {
       bash: new BrowserBash(),
       WebSocket: FakeWebSocket,
       onOpen: () => {

@@ -1,13 +1,6 @@
 import { BrowserBash } from './bash';
 import type { Runner } from './bash';
-import type {
-  BrowserChannel,
-  BrowserEvent,
-  BrowserResult,
-  BrowserRunID,
-  BrowserSandbox,
-  BrowserSandboxID,
-} from './protocol';
+import type { BrowserEvent, BrowserResult, BrowserRunID } from './protocol';
 
 export type SocketEvent = { data?: unknown };
 
@@ -35,22 +28,19 @@ export type ServeOptions = {
   onOpen?: () => void;
 };
 
-export function resolveBrowserChannel(baseURL: string, channel: BrowserChannel): BrowserSandbox {
-  return { ...channel, channel_url: joinURL(baseURL, channelRoute(channel.id)) };
-}
-
-function channelRoute(id: BrowserSandboxID): string {
-  return `v1/browser/sandboxes/${encodeURIComponent(id)}/channel`;
-}
-
 export function serveBrowserSandbox(
-  channel: Pick<BrowserSandbox, 'channel_url' | 'access_token'>,
+  url: string,
+  accessToken: string,
   options: ServeOptions = {},
 ): Promise<void> {
   const WebSocketImpl = options.WebSocket ?? (WebSocket as unknown as WebSocketConstructor);
   const bash = options.bash ?? new BrowserBash();
   const log = options.log ?? (() => {});
-  const socket = new WebSocketImpl(channelURL(channel));
+  const wsURL = new URL(url);
+  if (wsURL.protocol === 'https:') wsURL.protocol = 'wss:';
+  else if (wsURL.protocol === 'http:') wsURL.protocol = 'ws:';
+  wsURL.searchParams.set('token', accessToken);
+  const socket = new WebSocketImpl(wsURL.toString());
 
   const controllers = new Map<BrowserRunID, AbortController>();
   let chain: Promise<void> = Promise.resolve();
@@ -135,19 +125,6 @@ export function serveBrowserSandbox(
       else options.signal.addEventListener('abort', onAbort);
     }
   });
-}
-
-export function channelURL(channel: Pick<BrowserSandbox, 'channel_url' | 'access_token'>): string {
-  const url = new URL(channel.channel_url);
-  if (url.protocol === 'https:') url.protocol = 'wss:';
-  else if (url.protocol === 'http:') url.protocol = 'ws:';
-  url.searchParams.set('token', channel.access_token);
-  return url.toString();
-}
-
-export function joinURL(base: string, path: string): string {
-  const normalized = base.endsWith('/') ? base : `${base}/`;
-  return new URL(path.replace(/^\/+/, ''), normalized).toString();
 }
 
 function parseEvent(data: unknown): BrowserEvent | null {
