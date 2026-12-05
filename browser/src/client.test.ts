@@ -121,15 +121,19 @@ beforeEach(() => {
 describe('serveBrowserSandbox', () => {
   test('a dial carries the sandbox token, and the caller token when there is one', async () => {
     const serving = serve('one', { authToken: 'jwt' });
+    const withAuth = lastSocket();
 
     // A browser cannot put a header on a socket, so both tokens name the request in the only place it has: the edge in
     // front of the API wants the tab's own token as well as the sandbox one.
-    expect(lastSocket().url).toBe('ws://cp/channels/one?token=tok&access_token=jwt');
-    expect(serve('plain')).toBeDefined();
+    expect(withAuth.url).toBe('ws://cp/channels/one?token=tok&access_token=jwt');
+    const plain = serve('plain');
     expect(lastSocket().url).toBe('ws://cp/channels/plain?token=tok');
 
+    // Each dial ends when its own socket does: closing the last one leaves the first waiting forever.
     lastSocket().close();
+    withAuth.close();
     await serving;
+    await plain;
   });
 
   test('runs a command and sends the result back on the channel', async () => {

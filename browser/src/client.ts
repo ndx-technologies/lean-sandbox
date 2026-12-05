@@ -16,7 +16,7 @@ export type WebSocketLike = {
 };
 
 export type WebSocketConstructor = {
-  new(url: string): WebSocketLike;
+  new (url: string): WebSocketLike;
   readonly OPEN: number;
 };
 
@@ -38,7 +38,7 @@ export function serveBrowserSandbox(
 ): Promise<void> {
   const WebSocketImpl = options.WebSocket ?? (WebSocket as unknown as WebSocketConstructor);
   const vm = sandbox(sandboxID, options.bash);
-  const log = options.log ?? (() => { });
+  const log = options.log ?? (() => {});
   const wsURL = new URL(url);
   if (wsURL.protocol === 'https:') wsURL.protocol = 'wss:';
   else if (wsURL.protocol === 'http:') wsURL.protocol = 'ws:';
