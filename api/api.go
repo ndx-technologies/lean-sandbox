@@ -20,6 +20,7 @@ type RunRequest struct {
 	Command   string `json:"command"`
 	MaxStdOut int    `json:"max_stdout,omitzero"` // when exceeds then written to local file, and path is returned
 	MaxStdErr int    `json:"max_stderr,omitzero"` // when exceeds then written to local file, and path is returned
+	TimeoutMS int64  `json:"timeout_ms,omitzero"` // how long the caller will wait; the relay fills it in for a browser sandbox
 }
 
 type RunResponse struct {

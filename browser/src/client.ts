@@ -1,6 +1,6 @@
-import { BrowserBash } from './bash';
 import type { Runner } from './bash';
-import type { BrowserEvent, BrowserResult, BrowserRunID } from './protocol';
+import { sandbox } from './sandbox';
+import type { BrowserResult, BrowserRun, Frame, BrowserSandboxID } from './protocol';
 
 export type SocketEvent = { data?: unknown };
 
@@ -29,12 +29,13 @@ export type ServeOptions = {
 };
 
 export function serveBrowserSandbox(
+  sandboxID: BrowserSandboxID,
   url: string,
   accessToken: string,
   options: ServeOptions = {},
 ): Promise<void> {
   const WebSocketImpl = options.WebSocket ?? (WebSocket as unknown as WebSocketConstructor);
-  const bash = options.bash ?? new BrowserBash();
+  const vm = sandbox(sandboxID, options.bash);
   const log = options.log ?? (() => {});
   const wsURL = new URL(url);
   if (wsURL.protocol === 'https:') wsURL.protocol = 'wss:';
@@ -42,28 +43,22 @@ export function serveBrowserSandbox(
   wsURL.searchParams.set('token', accessToken);
   const socket = new WebSocketImpl(wsURL.toString());
 
-  const controllers = new Map<BrowserRunID, AbortController>();
-  let chain: Promise<void> = Promise.resolve();
-
-  const send = (result: BrowserResult): void => {
-    if (socket.readyState === WebSocketImpl.OPEN) socket.send(JSON.stringify(result));
+  const send = (id: string, result: BrowserResult): void => {
+    if (socket.readyState !== WebSocketImpl.OPEN) return;
+    const frame: Frame = { id, result };
+    socket.send(JSON.stringify(frame));
   };
 
-  const runOne = async (
-    id: BrowserRunID,
-    event: BrowserEvent,
-    signal: AbortSignal,
-  ): Promise<void> => {
+  const runOne = async (id: string, event: BrowserRun, signal: AbortSignal): Promise<void> => {
     const started = Date.now();
-    const outcome = await bash.run(event.command ?? '', {
+    const outcome = await vm.bash.run(event.command ?? '', {
       maxStdout: event.max_stdout,
       maxStderr: event.max_stderr,
       timeoutMs: event.timeout_ms,
       signal,
     });
-    controllers.delete(id);
-    send({
-      id,
+    vm.controllers.delete(id);
+    send(id, {
       stdout: outcome.stdout,
       stderr: outcome.stderr,
       exit_code: outcome.exitCode,
@@ -80,7 +75,6 @@ export function serveBrowserSandbox(
       if (settled) return;
       settled = true;
       options.signal?.removeEventListener('abort', onAbort);
-      for (const controller of controllers.values()) controller.abort();
       if (error === undefined) resolve();
       else reject(error);
     };
@@ -94,21 +88,25 @@ export function serveBrowserSandbox(
       options.onOpen?.();
     });
     socket.addEventListener('message', (message) => {
-      const event = parseEvent(message.data);
-      if (event === null) {
+      const frame = parseFrame(message.data);
+      if (frame === null) {
         log('ignoring malformed frame');
         return;
       }
-      if (event.type === 'cancel') {
-        if (event.id !== undefined) controllers.get(event.id)?.abort();
+      if (frame.cancel === true) {
+        vm.controllers.get(frame.id)?.abort();
         return;
       }
-      if (event.type !== 'run' || event.id === undefined) return;
+      const event = frame.request;
+      if (event === undefined) return;
 
-      const id = event.id;
+      // Another socket of this sandbox may have delivered the same run.
+      const id = frame.id;
+      if (!vm.seen.add(id)) return;
+
       const controller = new AbortController();
-      controllers.set(id, controller);
-      chain = chain
+      vm.controllers.set(id, controller);
+      vm.chain = vm.chain
         .then(() => runOne(id, event, controller.signal))
         .catch((error: unknown) => log(`run failed: ${errorMessage(error)}`));
     });
@@ -127,7 +125,7 @@ export function serveBrowserSandbox(
   });
 }
 
-function parseEvent(data: unknown): BrowserEvent | null {
+function parseFrame(data: unknown): Frame | null {
   if (typeof data !== 'string') return null;
   let value: unknown;
   try {
@@ -136,9 +134,13 @@ function parseEvent(data: unknown): BrowserEvent | null {
     return null;
   }
   if (typeof value !== 'object' || value === null) return null;
-  const type = (value as { type?: unknown }).type;
-  if (type !== 'run' && type !== 'cancel') return null;
-  return value as BrowserEvent;
+  const id = (value as { id?: unknown }).id;
+  if (typeof id !== 'string' || id === '') return null;
+
+  const frame = value as Frame;
+  if (frame.cancel === true) return { id, cancel: true };
+  if (typeof frame.request !== 'object' || frame.request === null) return null;
+  return { id, request: frame.request };
 }
 
 function errorMessage(error: unknown): string {

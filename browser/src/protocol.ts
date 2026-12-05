@@ -1,10 +1,6 @@
-export type BrowserRunID = number;
+export type BrowserSandboxID = string;
 
-export type BrowserEventType = 'run' | 'cancel';
-
-export type BrowserEvent = {
-  type: BrowserEventType;
-  id?: BrowserRunID;
+export type BrowserRun = {
   command?: string;
   max_stdout?: number;
   max_stderr?: number;
@@ -12,10 +8,16 @@ export type BrowserEvent = {
 };
 
 export type BrowserResult = {
-  id: BrowserRunID;
   stdout: string;
   stderr: string;
   exit_code: number;
   stdout_path?: string;
   stderr_path?: string;
+};
+
+export type Frame = {
+  id: string;
+  request?: BrowserRun;
+  result?: BrowserResult;
+  cancel?: boolean;
 };

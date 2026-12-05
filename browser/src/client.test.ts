@@ -1,12 +1,15 @@
-import { describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
 
 import { BrowserBash } from './bash';
+import type { Runner, RunOptions, RunOutcome } from './bash';
 import {
   serveBrowserSandbox,
+  type ServeOptions,
   type SocketEvent,
   type WebSocketConstructor,
   type WebSocketLike,
 } from './client';
+import { closeSandbox } from './sandbox';
 
 class FakeSocket implements WebSocketLike {
   static readonly OPEN = 1;
@@ -52,8 +55,12 @@ class FakeSocket implements WebSocketLike {
     this.#emit('open', {});
   }
 
-  receive(data: unknown): void {
-    this.#emit('message', { data });
+  run(id: string, command: string): void {
+    this.#emit('message', { data: JSON.stringify({ id, request: { command } }) });
+  }
+
+  cancel(id: string): void {
+    this.#emit('message', { data: JSON.stringify({ id, cancel: true }) });
   }
 
   #emit(type: string, event: SocketEvent): void {
@@ -62,8 +69,20 @@ class FakeSocket implements WebSocketLike {
 }
 
 const FakeWebSocket = FakeSocket as unknown as WebSocketConstructor;
-
 const TOKEN = 'tok';
+
+function serve(id: string, options: ServeOptions = {}): Promise<void> {
+  return serveBrowserSandbox(id, `http://cp/channels/${id}`, TOKEN, {
+    WebSocket: FakeWebSocket,
+    ...options,
+  });
+}
+
+function lastSocket(): FakeSocket {
+  const socket = FakeSocket.instances[FakeSocket.instances.length - 1];
+  if (socket === undefined) throw new Error('socket not created');
+  return socket;
+}
 
 async function waitFor(check: () => boolean, timeoutMs = 5_000): Promise<void> {
   const start = Date.now();
@@ -73,53 +92,59 @@ async function waitFor(check: () => boolean, timeoutMs = 5_000): Promise<void> {
   }
 }
 
+function results(
+  socket: FakeSocket,
+): { id: string; result: { stdout: string; exit_code: number } }[] {
+  return socket.sent.map((frame) => JSON.parse(frame));
+}
+
+class CountingBash implements Runner {
+  readonly #bash = new BrowserBash();
+  runs = 0;
+
+  run(command: string, options?: RunOptions): Promise<RunOutcome> {
+    this.runs += 1;
+    return this.#bash.run(command, options);
+  }
+}
+
+beforeEach(() => {
+  FakeSocket.instances = [];
+  closeSandbox('reconnect');
+  closeSandbox('dedupe');
+  closeSandbox('cancel');
+  closeSandbox('open');
+  closeSandbox('timeout');
+});
+
 describe('serveBrowserSandbox', () => {
   test('runs a command and sends the result back on the channel', async () => {
-    FakeSocket.instances = [];
-    const serving = serveBrowserSandbox('http://cp/channels/s1', TOKEN, {
-      bash: new BrowserBash(),
-      WebSocket: FakeWebSocket,
-    });
-    const socket = FakeSocket.instances[0];
-    if (socket === undefined) throw new Error('socket not created');
-
-    expect(socket.url).toBe('ws://cp/channels/s1?token=tok');
+    const serving = serve('one');
+    const socket = lastSocket();
+    expect(socket.url).toBe('ws://cp/channels/one?token=tok');
 
     socket.open();
-    socket.receive(JSON.stringify({ type: 'run', id: 1, command: 'echo hi' }));
+    socket.run('1', 'echo hi');
     await waitFor(() => socket.sent.length === 1);
 
-    const result = JSON.parse(socket.sent[0] ?? '{}') as {
-      id: number;
-      stdout: string;
-      exit_code: number;
-    };
-    expect(result.id).toBe(1);
-    expect(result.stdout).toBe('hi\n');
-    expect(result.exit_code).toBe(0);
+    expect(results(socket)[0]).toMatchObject({ id: '1', result: { stdout: 'hi\n', exit_code: 0 } });
 
     socket.close();
     await serving;
   });
 
   test('cancels an in-flight command', async () => {
-    FakeSocket.instances = [];
-    const serving = serveBrowserSandbox('http://cp/channels/s1', TOKEN, {
-      bash: new BrowserBash(),
-      WebSocket: FakeWebSocket,
-    });
-    const socket = FakeSocket.instances[0];
-    if (socket === undefined) throw new Error('socket not created');
+    const serving = serve('cancel');
+    const socket = lastSocket();
 
     socket.open();
     const started = Date.now();
-    socket.receive(JSON.stringify({ type: 'run', id: 1, command: 'sleep 5' }));
+    socket.run('1', 'sleep 5');
     await Bun.sleep(20);
-    socket.receive(JSON.stringify({ type: 'cancel', id: 1 }));
+    socket.cancel('1');
 
     await waitFor(() => socket.sent.length === 1);
-    const result = JSON.parse(socket.sent[0] ?? '{}') as { exit_code: number };
-    expect(result.exit_code).toBe(124);
+    expect(results(socket)[0]?.result.exit_code).toBe(124);
     expect(Date.now() - started).toBeLessThan(2_000);
 
     socket.close();
@@ -127,22 +152,91 @@ describe('serveBrowserSandbox', () => {
   });
 
   test('reports readiness once the channel opens', async () => {
-    FakeSocket.instances = [];
     let opened = 0;
-    const serving = serveBrowserSandbox('http://cp/channels/s1', TOKEN, {
-      bash: new BrowserBash(),
-      WebSocket: FakeWebSocket,
+    const serving = serve('open', {
       onOpen: () => {
         opened += 1;
       },
     });
-    const socket = FakeSocket.instances[0];
-    if (socket === undefined) throw new Error('socket not created');
+    const socket = lastSocket();
 
     socket.open();
     expect(opened).toBe(1);
 
     socket.close();
     await serving;
+  });
+});
+
+describe('the sandbox outlives its channel', () => {
+  test('a reconnect keeps the files and the environment', async () => {
+    const first = serve('reconnect');
+    const firstSocket = lastSocket();
+    firstSocket.open();
+    firstSocket.run('1', 'mkdir -p /tmp/work && cd /tmp/work && export GREETING=hi');
+    await waitFor(() => firstSocket.sent.length === 1);
+    firstSocket.close();
+    await first;
+
+    const second = serve('reconnect');
+    const secondSocket = lastSocket();
+    secondSocket.open();
+    secondSocket.run('2', 'pwd; echo $GREETING');
+    await waitFor(() => secondSocket.sent.length === 1);
+
+    expect(results(secondSocket)[0]?.result.stdout).toBe('/tmp/work\nhi\n');
+
+    secondSocket.close();
+    await second;
+  });
+
+  test('the same run delivered to two sockets executes once', async () => {
+    const bash = new CountingBash();
+    const first = serve('dedupe', { bash });
+    const firstSocket = lastSocket();
+    firstSocket.open();
+
+    const second = serve('dedupe');
+    const secondSocket = lastSocket();
+    secondSocket.open();
+
+    firstSocket.run('7', 'echo once');
+    secondSocket.run('7', 'echo once');
+    await waitFor(() => firstSocket.sent.length + secondSocket.sent.length === 1);
+    await Bun.sleep(20);
+
+    expect(bash.runs).toBe(1);
+    expect(firstSocket.sent.length + secondSocket.sent.length).toBe(1);
+
+    firstSocket.close();
+    secondSocket.close();
+    await Promise.all([first, second]);
+  });
+
+  test('a cancel reaches the sandbox from another socket', async () => {
+    const first = serve('cancel', {});
+    const firstSocket = lastSocket();
+    firstSocket.open();
+    const started = Date.now();
+    firstSocket.run('1', 'sleep 5');
+    await Bun.sleep(20);
+    firstSocket.close();
+    await first;
+
+    const second = serve('cancel');
+    const secondSocket = lastSocket();
+    secondSocket.open();
+    secondSocket.cancel('1');
+    secondSocket.run('2', 'echo after');
+
+    await waitFor(() => secondSocket.sent.length === 1);
+    expect(results(secondSocket)[0]).toMatchObject({
+      id: '2',
+      result: { stdout: 'after\n', exit_code: 0 },
+    });
+    expect(Date.now() - started).toBeLessThan(2_000);
+
+    secondSocket.close();
+    await second;
   });
 });
