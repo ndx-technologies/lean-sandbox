@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   publish:
-    name: publish @ndx-technologies/browser-sandbox
+    name: stage @ndx-technologies/browser-sandbox
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -38,7 +38,7 @@ jobs:
           registry-url: https://registry.npmjs.org
 
       - name: npm
-        run: npm install --global npm@11
+        run: npm install --global npm@^11.15.0
 
       - name: build
         working-directory: browser
@@ -62,7 +62,12 @@ jobs:
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: publish
+      - name: stage
         if: steps.version.outputs.published == 'false'
         working-directory: browser
-        run: npm publish --access public --provenance --ignore-scripts
+        run: npm stage publish --access public --provenance
+
+      - name: review
+        if: steps.version.outputs.published == 'false'
+        run: |
+          echo "::notice::@ndx-technologies/browser-sandbox ${{ steps.version.outputs.version }} is staged: approve it on npmjs.com under Staged Packages, or with npm stage approve <stage-id>"
